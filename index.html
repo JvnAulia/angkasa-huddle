@@ -79,6 +79,8 @@ main section+section{margin-top:52px}
 .act{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}
 .act button.t:first-child{padding-left:0}
 .comp{display:grid;gap:8px;margin-top:6px}
+.ask{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--soft);padding:12px;border-radius:6px}
+.ask b{flex-basis:100%}
 .add{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin:14px 0}
 .empty{max-width:none;padding:22px 0;color:var(--mut);border-top:1px solid var(--line)}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:6px;display:flex;gap:12px;align-items:center;max-width:calc(100vw - 32px);z-index:5}
@@ -146,7 +148,7 @@ const $=i=>document.getElementById(i);
 const el=(t,p={},...k)=>{const e=document.createElement(t);for(const a in p)a in e?e[a]=p[a]:e.setAttribute(a,p[a]);e.append(...k.filter(x=>x!=null&&x!==false));return e};
 
 let db=null,items=[],notes=[],who='',filter='all',loaded=false,readOnly=false;
-const drafts={},open=new Set(),info=new Set(),rows=new Map(),chain={};
+const drafts={},open=new Set(),info=new Set(),ask=new Set(),rows=new Map(),chain={};
 try{who=localStorage.getItem('angkasa-who')||''}catch{}
 
 /* ---------- pesan ---------- */
@@ -178,11 +180,11 @@ const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 /* ---------- header ---------- */
 const setTeam=a=>{
   if(TEAM.join()===a.join())return;TEAM=a;if(!TEAM.includes(who))who='';
-  $('who').replaceChildren(...TEAM.map(n=>el('button',{type:'button',textContent:n,onclick:()=>{who=n;try{localStorage.setItem('angkasa-who',n)}catch{}drawWho()}})));
+  $('who').replaceChildren(...TEAM.map(n=>el('button',{type:'button',textContent:n,onclick:()=>setWho(n)})));
   $('filter').replaceChildren(...[['all','Semua'],['open','Yang belum beres'],...TEAM.map(n=>[n,'Bagian '+n])].map(([v,t])=>el('option',{value:v,textContent:t})));
   $('filter').value=filter;drawWho()};
 const drawWho=()=>{for(const b of $('who').children)b.setAttribute('aria-pressed',String(b.textContent===who))};
-const needWho=()=>{if(who)return true;toast('Pilih nama lu dulu di atas.');scrollTo({top:0});$('who').querySelector('button').focus({preventScroll:true});return false};
+const setWho=n=>{who=n;try{localStorage.setItem('angkasa-who',n)}catch{}drawWho();const a=[...ask];ask.clear();a.forEach(id=>drawRow(id,true))};
 const G={recheck:['recheck','udah dicek beres'],decide:['putusin','udah diputusin'],task:['task','task selesai']};
 $('gauge').append(...SECS.map(s=>el('a',{href:'#'+G[s][0]},el('b'),el('span',{textContent:G[s][1]}),el('i',{'aria-hidden':'true'},el('u')))));
 const drawGauge=()=>{
@@ -197,7 +199,10 @@ const when=ms=>new Date(ms).toLocaleString('id-ID',{day:'numeric',month:'short',
 const notesOf=id=>notes.filter(n=>n.item===id).sort((a,b)=>a.at-b.at);
 
 const sendNote=async id=>{
-  const text=(drafts[id]||'').trim();if(!text||!needWho())return;
+  const text=(drafts[id]||'').trim();if(!text)return;
+  if(!who){
+    if(!TEAM.length){toast('Daftar nama belum kebuka. Coba lagi sebentar.');return}
+    ask.add(id);drawRow(id,true);rows.get(id)?.querySelector('.ask button')?.focus();return}
   const ok=await write('notes/'+newId(),r=>r.set({item:id,by:who,text:text.slice(0,2000),at:Date.now()}));
   if(ok){delete drafts[id];open.delete(id);drawRow(id,true);rows.get(id)?.querySelector('[data-note]')?.focus()}};
 const delNote=n=>{const {id,...d}=n;write('notes/'+id,r=>r.delete()).then(ok=>ok&&toast('Note dihapus.',()=>write('notes/'+id,r=>r.set(d))))};
@@ -209,6 +214,7 @@ const taskOf=id=>items.find(t=>t.sec==='task'&&t.from===id);
 const sigOf=i=>JSON.stringify([i,notesOf(i.id),open.has(i.id),!!taskOf(i.id)]);
 const ICON='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 11v6M12 7v.01"/></svg>';
 
+const noteList=id=>el('div',{className:'nl'},...notesOf(id).map(n=>el('div',{className:'note'},el('p',{},el('b',{textContent:n.by+' '}),el('small',{textContent:when(n.at)}),'\n'+n.text),el('button',{type:'button',className:'t',textContent:'Hapus',disabled:readOnly,'aria-label':'Hapus note dari '+n.by,onclick:()=>delNote(n)}))));
 const build=i=>{
   const f=(n)=>'f-'+i.id+'-'+n,done=i.status===DONE[i.sec];
   const st=el('select',{id:f('st'),disabled:readOnly,'aria-label':'Status '+i.title,onchange:e=>{const v=e.target.value,d=v===DONE[i.sec];st.classList.toggle('on',d);st.closest('.row').classList.toggle('done',d);patch(i.id,{status:v},st)}},...ST[i.sec].map(([v,t])=>el('option',{value:v,textContent:t})));
@@ -226,10 +232,10 @@ const build=i=>{
     i.info&&el('p',{className:'info',id:f('info'),hidden:!info.has(i.id),textContent:i.info}),
     i.hint&&el('p',{className:'hint',textContent:i.hint}));
   const res=i.sec==='decide'&&el('div',{className:'res wide'},el('label',{htmlFor:f('res')},'Hasil keputusan',el('input',{id:f('res'),disabled:readOnly,'aria-label':'Hasil keputusan '+i.title,value:i.result||'',maxLength:500,autocomplete:'off',onchange:e=>patch(i.id,{result:e.target.value.trim()},e.target)})));
-  const ns=el('div',{className:'wide'},...notesOf(i.id).map(n=>el('div',{className:'note'},el('p',{},el('b',{textContent:n.by+' '}),el('small',{textContent:when(n.at)}),'\n'+n.text),el('button',{type:'button',className:'t',textContent:'Hapus',disabled:readOnly,'aria-label':'Hapus note dari '+n.by,onclick:()=>delNote(n)}))));
+  const ns=el('div',{className:'wide'},noteList(i.id));
   if(open.has(i.id)){
     const ta=el('textarea',{id:f('note'),value:drafts[i.id]||'','aria-label':'Note buat '+i.title,placeholder:'Tulis note, Ctrl+Enter buat kirim',maxLength:2000,oninput:e=>drafts[i.id]=e.target.value,onkeydown:e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();sendNote(i.id)}}});
-    ns.append(el('div',{className:'comp'},ta,el('div',{className:'act'},el('button',{type:'button',className:'go',textContent:'Kirim note',disabled:readOnly,onclick:()=>sendNote(i.id)}),el('button',{type:'button',className:'t',textContent:'Batal',onclick:()=>{open.delete(i.id);delete drafts[i.id];drawRow(i.id,true);rows.get(i.id).querySelector('[data-note]').focus()}}))));
+    ns.append(el('div',{className:'comp'},ta,ask.has(i.id)&&!who&&el('div',{className:'ask',role:'group','aria-label':'Kirim note sebagai siapa?'},el('b',{textContent:'Kirim sebagai siapa?'}),...TEAM.map(n=>el('button',{type:'button',textContent:n,onclick:()=>{setWho(n);sendNote(i.id)}}))),el('div',{className:'act'},el('button',{type:'button',className:'go',textContent:'Kirim note',disabled:readOnly,onclick:()=>sendNote(i.id)}),el('button',{type:'button',className:'t',textContent:'Batal',onclick:()=>{open.delete(i.id);ask.delete(i.id);delete drafts[i.id];drawRow(i.id,true);rows.get(i.id).querySelector('[data-note]').focus()}}))));
   }else ns.append(el('div',{className:'act'},
     el('button',{type:'button',className:'t',textContent:'Tambah note',disabled:readOnly,'data-note':'','aria-label':'Tambah note, '+i.title,onclick:()=>{open.add(i.id);drawRow(i.id,true);$(f('note')).focus()}}),
     i.sec!=='task'&&(taskOf(i.id)
@@ -238,12 +244,20 @@ const build=i=>{
     i.sec==='task'&&el('button',{type:'button',className:'t',textContent:'Hapus task',disabled:readOnly,'aria-label':'Hapus task, '+i.title,onclick:()=>delItem(i)})));
   return el('article',{className:'row'+(done?' done':'')},head,ctl,res,ns)};
 
-/* Baris yang lagi diketik nggak diganti sampai fokusnya pindah */
+/* Baris yang lagi diketik nggak diganti sampai fokusnya pindah, cuma daftar note-nya yang di-update.
+   Baris juga nggak diganti selama tombol lagi dipencet, biar kliknya nggak hilang. */
+let press=false;
+const nameOf=e=>e.getAttribute('aria-label')||e.textContent;
 const drawRow=(id,force)=>{
   const i=items.find(x=>x.id===id),old=rows.get(id);if(!i||!old)return;
-  const sig=sigOf(i);
-  if(!force&&(old._sig===sig||old.contains(document.activeElement)))return;
-  const n=build(i);n._sig=sig;n._id=id;old.replaceWith(n);rows.set(id,n)};
+  const sig=sigOf(i),act=document.activeElement,inside=old.contains(act);
+  if(!force){
+    if(old._sig===sig||press)return;
+    if(inside&&act.matches('input,select,textarea')){old.querySelector('.nl').replaceWith(noteList(id));return}}
+  const n=build(i);n._sig=sig;n._id=id;old.replaceWith(n);rows.set(id,n);
+  if(!force&&inside)[...n.querySelectorAll('button')].find(b=>nameOf(b)===nameOf(act))?.focus({preventScroll:true})};
+addEventListener('pointerdown',()=>press=true,true);
+for(const t of ['pointerup','pointercancel'])addEventListener(t,()=>setTimeout(()=>{press=false;if(db)draw()},60),true);
 document.addEventListener('focusout',e=>{const r=e.target.closest?.('.row');if(r)setTimeout(()=>{if(r.isConnected&&!r.contains(document.activeElement))drawRow(r._id)},150)});
 
 const visible=i=>filter==='all'||(filter==='open'?i.status!==DONE[i.sec]:i.pic===filter);
